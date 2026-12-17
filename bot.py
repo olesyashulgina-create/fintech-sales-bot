@@ -43,6 +43,14 @@ MODULES = {
     },
 }
 
+IMAGES = {
+    "welcome": Path("images/welcome.jpg"),
+    "payment": Path("images/payment.jpg"),
+    "success": Path("images/success.jpg"),
+    "error": Path("images/error.jpg"),
+    "support": Path("images/support.jpg"),
+}
+
 dp = Dispatcher()
 
 def db():
@@ -76,6 +84,18 @@ def catalog_keyboard():
     kb.button(text="↩️ В меню", callback_data="home")
     kb.adjust(1)
     return kb.as_markup()
+
+async def send_photo_or_text(message: Message, image_key: str, text: str, reply_markup=None, parse_mode="HTML"):
+    img = IMAGES.get(image_key)
+    if img and img.exists():
+        await message.answer_photo(
+            FSInputFile(img),
+            caption=text,
+            reply_markup=reply_markup,
+            parse_mode=parse_mode
+        )
+    else:
+        await message.answer(text, reply_markup=reply_markup, parse_mode=parse_mode)
 
 async def show_module(message: Message, mid: str):
     item = MODULES[mid]
@@ -123,12 +143,13 @@ async def deliver_module(chat_id: int, mid: str, bot: Bot):
 
 @dp.message(CommandStart())
 async def start(message: Message):
-    await message.answer(
+    await send_photo_or_text(
+        message,
+        "welcome",
         "Привет! Это <b>FinTech Sales Blueprint</b> — практический курс "
         "по международным B2B-продажам в FinTech и Payments.\n\n"
         "Выбери, что хочешь сделать:",
-        reply_markup=main_menu(),
-        parse_mode="HTML"
+        reply_markup=main_menu()
     )
 
 @dp.message(Command("course"))
@@ -149,7 +170,12 @@ async def modules(message: Message):
 
 @dp.message(Command("buy"))
 async def buy(message: Message):
-    await message.answer("Выбери модуль для покупки:", reply_markup=catalog_keyboard())
+    await send_photo_or_text(
+        message,
+        "payment",
+        "Выбери модуль для покупки:",
+        reply_markup=catalog_keyboard()
+    )
 
 @dp.message(Command("my_purchases"))
 async def my_purchases(message: Message):
@@ -169,8 +195,12 @@ async def my_purchases(message: Message):
 
 @dp.message(Command("help"))
 async def help_cmd(message: Message):
-    await message.answer("По вопросам курса и доступа к материалам напиши в поддержку через кнопку ниже.",
-                         reply_markup=main_menu())
+    await send_photo_or_text(
+        message,
+        "support",
+        "По вопросам курса и доступа к материалам напиши в поддержку через кнопку ниже.",
+        reply_markup=main_menu()
+    )
 
 @dp.message(Command("terms"))
 async def terms(message: Message):
@@ -188,12 +218,22 @@ async def paysupport(message: Message):
 
 @dp.callback_query(F.data == "home")
 async def home(call: CallbackQuery):
-    await call.message.answer("Главное меню:", reply_markup=main_menu())
+    await send_photo_or_text(
+        call.message,
+        "welcome",
+        "Главное меню:",
+        reply_markup=main_menu()
+    )
     await call.answer()
 
 @dp.callback_query(F.data.in_({"modules", "catalog"}))
 async def catalog(call: CallbackQuery):
-    await call.message.answer("Выбери модуль:", reply_markup=catalog_keyboard())
+    await send_photo_or_text(
+        call.message,
+        "payment",
+        "Выбери модуль:",
+        reply_markup=catalog_keyboard()
+    )
     await call.answer()
 
 @dp.callback_query(F.data == "my_purchases")
@@ -215,10 +255,8 @@ async def my_purchases_cb(call: CallbackQuery):
 
 @dp.callback_query(F.data == "support")
 async def support(call: CallbackQuery):
-    if SUPPORT_USERNAME:
-        await call.message.answer(f"Поддержка по курсу: @{SUPPORT_USERNAME}")
-    else:
-        await call.message.answer("Добавь SUPPORT_USERNAME в настройки бота, чтобы здесь появилась ссылка на поддержку.")
+    text = f"Поддержка по курсу: @{SUPPORT_USERNAME}" if SUPPORT_USERNAME else "Добавь SUPPORT_USERNAME в настройки бота, чтобы здесь появилась ссылка на поддержку."
+    await send_photo_or_text(call.message, "support", text)
     await call.answer()
 
 @dp.callback_query(F.data.startswith("buy:"))
@@ -270,11 +308,11 @@ async def successful_payment(message: Message, bot: Bot):
     payment = message.successful_payment
     payload = payment.invoice_payload
     if not payload.startswith("fintech_blueprint:"):
-        await message.answer("Платёж получен, но заказ не распознан. Напиши в поддержку.")
+        await send_photo_or_text(message, "error", "Платёж получен, но заказ не распознан. Напиши в поддержку.")
         return
     mid = payload.split(":", 1)[1]
     if mid not in MODULES:
-        await message.answer("Платёж получен. Свяжись с поддержкой для получения заказа.")
+        await send_photo_or_text(message, "error", "Платёж получен. Свяжись с поддержкой для получения заказа.")
         return
     with db() as con:
         con.execute(
@@ -282,7 +320,7 @@ async def successful_payment(message: Message, bot: Bot):
             "VALUES (?, ?, ?, ?)",
             (message.from_user.id, mid, payment.telegram_payment_charge_id, payment.total_amount)
         )
-    await message.answer("✅ Оплата подтверждена! Отправляю твою рабочую тетрадь.")
+    await send_photo_or_text(message, "success", "✅ Оплата подтверждена! Отправляю твою рабочую тетрадь.")
     await deliver_module(message.chat.id, mid, bot)
 
 async def main():
