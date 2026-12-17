@@ -44,11 +44,12 @@ MODULES = {
 }
 
 IMAGES = {
-    "welcome": Path("images/welcome.jpg"),
-    "payment": Path("images/payment.jpg"),
-    "success": Path("images/success.jpg"),
-    "error": Path("images/error.jpg"),
-    "support": Path("images/support.jpg"),
+    "welcome": Path("welcome.jpg"),
+    "payment": Path("payment.jpg"),
+    "success": Path("success.jpg"),
+    "error": Path("error.jpg"),
+    "support": Path("support.jpg"),
+    "profile": Path("profile.jpg"),
 }
 
 dp = Dispatcher()
