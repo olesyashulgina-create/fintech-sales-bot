@@ -2,130 +2,187 @@ import asyncio
 import html
 import logging
 import os
-import sqlite3
-from pathlib import Path
 
-from aiogram import Bot, Dispatcher, F
-from aiogram.filters import Command, CommandStart
+from aiogram import Bot, F
 from aiogram.types import (
-    Message, CallbackQuery, LabeledPrice, PreCheckoutQuery,
-    FSInputFile, BotCommand,
+    BotCommand,
+    CallbackQuery,
+    FSInputFile,
+    LabeledPrice,
+    Message,
+    PreCheckoutQuery,
 )
-from aiogram.utils.keyboard import InlineKeyboardBuilder
 from dotenv import load_dotenv
+
+from ui import MODULES, db, dp, send_module_about, send_photo_or_text
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("fintech-core")
 
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
-DB_PATH = os.getenv("DB_PATH", "purchases.sqlite3")
-SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "").strip().lstrip("@")
-TERMS_URL = os.getenv("TERMS_URL", "").strip()
-STARS = int(os.getenv("MODULE_STARS", "550"))
-
-MODULES = {
-    "module1": {
-        "title": "Модуль 1 · Основы FinTech",
-        "short": "Модуль 1 · Основы FinTech",
-        "description": (
-            "Вы умеете продавать, но пока не понимаете FinTech? Начните с основ: "
-            "индустрия, продукты, клиенты и экономика платёжных компаний."
-        ),
-        "about": (
-            "<b>Модуль 1</b>\n\n"
-            "Вы умеете продавать, но пока не понимаете FinTech? Начните с основ. "
-            "Разберитесь, как устроена индустрия, какие продукты существуют, кто их покупает "
-            "и на чём зарабатывают платёжные компании. Чтобы вместо набора незнакомых терминов "
-            "у вас появилась целостная картина FinTech-бизнеса.\n\n"
-            "<b>Что вы узнаете</b>\n"
-            "1. Как устроена FinTech-индустрия\n"
-            "2. Какие продукты продают FinTech-компании\n"
-            "3. Как зарабатывают FinTech-компании\n"
-            "4. Кто покупает FinTech-продукты\n"
-            "5. Как устроен процесс продажи платёжных решений\n"
-            "6. На что обращать внимание при работе с FinTech-клиентами\n\n"
-            "<b>Главная цель модуля 1</b>\n"
-            "Дать вам целостное представление о FinTech-индустрии, чтобы вы не просто знали "
-            "названия продуктов и компаний, а понимали, как устроен этот бизнес, кто в нём участвует, "
-            "кто кому и что продаёт и какую ценность получает клиент."
-        ),
-        "file": Path("module1.pdf"),
-        "stars": int(os.getenv("MODULE_1_STARS", str(STARS))),
-    },
-    "module2": {
-        "title": "Модуль 2 · Движение денег",
-        "short": "Модуль 2 · Движение денег",
-        "description": (
-            "Как на самом деле движутся деньги: от оплаты до поступления средств на счёт бизнеса."
-        ),
-        "about": (
-            "<b>Модуль 2</b>\n"
-            f"<b>{html.escape('Payment Infrastructure & Money Flow')}</b>\n\n"
-            "Вы знаете, какие платёжные продукты существуют, но понимаете ли вы, как на самом деле движутся деньги? "
-            "Разберитесь, что происходит с платежом от момента оплаты до поступления средств на счёт бизнеса, "
-            "кто участвует в этом процессе и почему транзакции могут задерживаться. Чтобы понимать не только продукт, "
-            "который вы продаёте, но и всю платёжную цепочку, стоящую за ним.\n\n"
-            "<b>Что вы узнаете</b>\n"
-            "1. Как устроена платёжная инфраструктура\n"
-            "2. Из каких этапов состоит жизненный цикл платежа\n"
-            "3. Какие существуют Payment Rails и чем они отличаются\n"
-            "4. Как устроены международные платежи и валютные операции\n"
-            "5. Что такое Reconciliation и почему она важна для бизнеса\n"
-            "6. Как использовать эти знания в работе с клиентами\n\n"
-            "<b>Главная цель модуля 2</b>\n"
-            "Научить вас понимать, как устроено движение денег внутри платёжной инфраструктуры: "
-            "от инициирования транзакции до фактического получения средств бизнесом. Чтобы вы могли уверенно "
-            "объяснять платёжные процессы, разбираться в причинах задержек и операционных проблем, "
-            "задавать клиентам правильные вопросы и видеть за техническими процессами реальные бизнес-задачи."
-        ),
-        "file": Path("module2.pdf"),
-        "stars": int(os.getenv("MODULE_2_STARS", str(STARS))),
-    },
-}
-
-IMAGES = {
-    "welcome": Path("welcome.jpg"),
-    "payment": Path("payment.jpg"),
-    "success": Path("success.jpg"),
-    "error": Path("error.jpg"),
-    "support": Path("support.jpg"),
-    "profile": Path("profile.jpg"),
-}
-
-dp = Dispatcher()
-
-COURSE_LEAD = (
-    "<b>Fintech Core — Обзор курса</b>\n\n"
-    "Fintech Core поможет разобраться, как устроена платёжная индустрия, "
-    "какие продукты и бизнес-модели существуют, как движутся деньги "
-    "и за счёт чего зарабатывают FinTech-компании.\n"
-    "А главное — научит применять эти знания в реальной работе "
-    "с клиентами, партнёрами и командами."
-)
 
 
-def topic(title: str, text: str) -> str:
-    return f"<b>{html.escape(title)}</b> — {html.escape(text)}"
+async def issue_invoice(chat_id: int, mid: str, bot: Bot):
+    item = MODULES[mid]
+    if item["stars"] <= 0:
+        await bot.send_message(
+            chat_id,
+            "Покупка в Stars пока не активирована. Задай MODULE_1_STARS и MODULE_2_STARS.",
+        )
+        return
+    await bot.send_invoice(
+        chat_id=chat_id,
+        title=item["title"][:32],
+        description=item["description"][:255],
+        payload=f"fintech_blueprint:{mid}",
+        provider_token="",
+        currency="XTR",
+        prices=[LabeledPrice(label=item["short"][:32], amount=item["stars"])],
+        start_parameter=f"buy_{mid}",
+    )
 
 
-COURSE_BODY = (
-    "<b>Что вы узнаете</b>\n"
-    "1. " + topic("FinTech Industry Overview", "как устроена FinTech-индустрия, какие компании и продукты в ней существуют.") + "\n"
-    "2. " + topic("Payment Infrastructure & Money Flow", "как работает платёжная инфраструктура и движутся деньги.") + "\n"
-    "3. " + topic("Payment Economics & Business Models", "как зарабатывают платёжные компании и из чего складывается экономика платежей.") + "\n"
-    "4. " + topic("Risk, Compliance & Operations", "как устроены риски, комплаенс и операционные процессы.") + "\n"
-    "5. " + topic("FinTech Business Development", "как искать клиентов, оценивать рынки и развивать бизнес.") + "\n"
-    "6. " + topic("Discovery, Sales & Negotiations", "как выявлять потребности клиентов, презентовать решения и вести переговоры.") + "\n"
-    "7. " + topic("Account Management & Growth", "как развивать отношения с клиентами, увеличивать выручку и строить долгосрочные партнёрства.") + "\n"
-    "8. " + topic("Sales Strategy & Building Commercial Functions", "как выстраивать стратегию продаж, процессы и коммерческие команды.") + "\n\n"
-    "<b>Главная цель Fintech Core</b>\n"
-    "Дать вам системное понимание FinTech-индустрии и практические знания, которые можно применять в работе: "
-    "от понимания платёжных продуктов и бизнес-моделей до привлечения клиентов, ведения сложных сделок "
-    "и развития коммерческого направления.\n\n"
-    "Чтобы вы не просто знали FinTech-терминологию, а понимали, как работает этот бизнес, "
-    "могли уверенно общаться с клиентами и партнёрами, видеть их реальные потребности "
-    "и предлагать решения, которые создают бизнес-ценность.\n\n"
-    "Fintech Core — это возможность не начинать профессиональный путь заново, "
-    "а вывести уже имеющиеся навыки на новый уровень, дополнив их пониманием FinTech."
-)
+async def deliver_module(chat_id: int, mid: str, bot: Bot):
+    path = MODULES[mid]["file"]
+    if not path.exists():
+        await bot.send_message(chat_id, f"Файл {path.name} пока не найден. Напиши в поддержку.")
+        log.error("Missing module file: %s", path)
+        return
+    await bot.send_document(
+        chat_id,
+        FSInputFile(path),
+        caption=f'Fintech Core · {MODULES[mid]["title"]}\nСпасибо за покупку. Сохрани файл — его можно запросить снова.',
+    )
+
+
+@dp.callback_query(F.data.startswith("buy:"))
+async def buy_cb(call: CallbackQuery):
+    mid = (call.data or "").split(":", 1)[1]
+    if mid not in MODULES or not call.from_user or not call.message:
+        await call.answer("Неизвестный модуль.", show_alert=True)
+        return
+    with db() as con:
+        already = con.execute(
+            "SELECT 1 FROM purchases WHERE telegram_user_id=? AND module_id=?",
+            (call.from_user.id, mid),
+        ).fetchone()
+    if already:
+        await call.message.answer("Этот модуль уже куплен. Его можно получить через /my_purchases.")
+        await call.answer()
+        return
+    await send_module_about(call.message, mid)
+    await call.answer()
+
+
+@dp.callback_query(F.data.startswith("pay:"))
+async def pay_cb(call: CallbackQuery, bot: Bot):
+    mid = (call.data or "").split(":", 1)[1]
+    if mid not in MODULES or not call.from_user or not call.message:
+        await call.answer("Неизвестный модуль.", show_alert=True)
+        return
+    with db() as con:
+        already = con.execute(
+            "SELECT 1 FROM purchases WHERE telegram_user_id=? AND module_id=?",
+            (call.from_user.id, mid),
+        ).fetchone()
+    if already:
+        await call.message.answer("Этот модуль уже куплен. Его можно получить через /my_purchases.")
+        await call.answer()
+        return
+    item = MODULES[mid]
+    await send_photo_or_text(
+        call.message,
+        "payment",
+        f'<b>Оплата</b>\n{html.escape(item["title"])}\n\n'
+        f"<b>Стоимость:</b> {item['stars']} ⭐ Telegram Stars\n\nСейчас откроется счёт Telegram Stars.",
+    )
+    await issue_invoice(call.message.chat.id, mid, bot)
+    await call.answer()
+
+
+@dp.callback_query(F.data.startswith("download:"))
+async def download_cb(call: CallbackQuery, bot: Bot):
+    mid = (call.data or "").split(":", 1)[1]
+    if not call.from_user or not call.message:
+        await call.answer()
+        return
+    with db() as con:
+        owned = con.execute(
+            "SELECT 1 FROM purchases WHERE telegram_user_id=? AND module_id=?",
+            (call.from_user.id, mid),
+        ).fetchone()
+    if owned and mid in MODULES:
+        await deliver_module(call.message.chat.id, mid, bot)
+        await call.answer()
+    else:
+        await call.answer("Покупка не найдена.", show_alert=True)
+
+
+@dp.pre_checkout_query()
+async def pre_checkout(query: PreCheckoutQuery):
+    payload = query.invoice_payload or ""
+    if not payload.startswith("fintech_blueprint:"):
+        await query.answer(ok=False, error_message="Не удалось распознать заказ. Напиши в поддержку.")
+        return
+    mid = payload.split(":", 1)[1]
+    if mid not in MODULES:
+        await query.answer(ok=False, error_message="Неизвестный модуль.")
+        return
+    await query.answer(ok=True)
+
+
+@dp.message(F.successful_payment)
+async def successful_payment(message: Message, bot: Bot):
+    payment = message.successful_payment
+    payload = payment.invoice_payload or ""
+    if not payload.startswith("fintech_blueprint:"):
+        await send_photo_or_text(message, "error", "<b>Ошибка оплаты</b>\nПлатёж получен, но заказ не распознан. Напиши в поддержку.")
+        return
+    mid = payload.split(":", 1)[1]
+    if mid not in MODULES:
+        await send_photo_or_text(message, "error", "<b>Ошибка оплаты</b>\nПлатёж получен. Напиши в поддержку, чтобы получить заказ.")
+        return
+    with db() as con:
+        con.execute(
+            "INSERT OR IGNORE INTO purchases (telegram_user_id, module_id, charge_id, paid_stars) "
+            "VALUES (?, ?, ?, ?)",
+            (message.from_user.id, mid, payment.telegram_payment_charge_id, payment.total_amount),
+        )
+    await send_photo_or_text(message, "success", "<b>Оплата прошла!</b>\nОтправляю рабочую тетрадь.")
+    await deliver_module(message.chat.id, mid, bot)
+
+
+async def main():
+    if not TOKEN:
+        raise RuntimeError("BOT_TOKEN is missing. Set it in environment variables.")
+    for item in MODULES.values():
+        if not item["file"].exists():
+            raise RuntimeError(f"Missing PDF file: {item['file']}")
+    bot = Bot(TOKEN)
+    await bot.delete_webhook(drop_pending_updates=False)
+    await bot.set_my_commands([
+        BotCommand(command="start", description="Открыть главное меню"),
+        BotCommand(command="course", description="Программа курса"),
+        BotCommand(command="modules", description="Программа курса"),
+        BotCommand(command="buy", description="Купить модуль"),
+        BotCommand(command="my_purchases", description="Мои покупки"),
+        BotCommand(command="help", description="Помощь"),
+        BotCommand(command="terms", description="Условия покупки"),
+        BotCommand(command="paysupport", description="Поддержка по оплате"),
+    ])
+    try:
+        await bot.set_my_description(
+            "Fintech Core: как устроена платёжная индустрия, какие продукты и бизнес-модели существуют, "
+            "как движутся деньги и за счёт чего зарабатывают FinTech-компании. "
+            "Знания для работы с клиентами, партнёрами и командами."
+        )
+        await bot.set_my_short_description("Fintech Core: платежи, продукты и продажи")
+    except Exception:
+        log.exception("Could not update bot description")
+    log.info("Fintech Core bot is starting")
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
